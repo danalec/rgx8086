@@ -1,0 +1,44 @@
+---
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-test:
+    name: Build & Test (rgx16 + rgx32)
+    if: github.event_name != 'pull_request' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Build rgx16 flavors and rgx32
+        run: |
+          nix develop -c make build-16 build-32
+          ls -lh rgx16/*.EXE rgx32/RGX32.EXE
+
+      - name: Test rgx16 (emu2)
+        run: nix develop -c make test-16
+
+      - name: Test rgx32 (DOSBox)
+        run: nix develop -c make test-32

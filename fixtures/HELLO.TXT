@@ -1,0 +1,9 @@
+Hello from MS-DOS
+HELLO uppercase line
+hello lowercase line
+
+Order item-42 processed
+Warning: error 503 on drive A
+A cat sat on the mat
+A catalog of bobcat parts
+Good dog stays loyal

@@ -1,0 +1,94 @@
+---
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag/version (e.g. v0.1.0). Defaults to tag or v0.1.0."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build DOS Release Archives
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            ver="${{ inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            ver="${{ github.ref_name }}"
+          else
+            ver="v0.1.0"
+          fi
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Build and verify all DOS binaries
+        run: |
+          nix develop -c sh -c 'make build-16 build-32 && ls -la rgx16/*.EXE rgx32/RGX32.EXE && make test-16 test-32'
+
+      - name: Package release zip archives
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p dist
+          nix develop -c sh -c '
+            set -eu
+            zip -r "dist/rgx8086-${VERSION}-dos16.zip" rgx16/*.EXE README.md LICENSE docs
+            zip -r "dist/rgx8086-${VERSION}-dos32.zip" rgx32/RGX32.EXE README.md LICENSE docs
+            zip -r "dist/rgx8086-${VERSION}-dos-all.zip" rgx16/*.EXE rgx32/RGX32.EXE README.md LICENSE docs
+            (cd dist && sha256sum rgx8086-*.zip > SHA256SUMS.txt)
+          '
+          ls -la dist
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: rgx8086-release
+          path: dist/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build]
+    if: github.event_name != 'workflow_dispatch' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@v8
+        with:
+          name: rgx8086-release
+          path: dist
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: dist/*
